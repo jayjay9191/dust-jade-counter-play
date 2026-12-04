@@ -2339,7 +2339,15 @@ body:has(#app:is(.at-title,.at-counter))::before { content:none; }
 .week-moment { border-inline-start:2px solid #9a6d47; padding:5px 10px; color:#624025; }
 .week-moment p { margin-top:3px; line-height:1.55; }
 .night-word { color:#e9d5a8; border-inline-start:2px solid #a98150; padding:5px 9px; line-height:1.55; }
-#app.at-counter .speech .first-deal-hint { color:#f0d79c; font-size:.9em; }
+#app.at-counter .first-deal-guide {
+ margin-top:6px; padding-top:6px; border-top:1px solid #b393635e;
+ color:#f2dfb4; font-size:12px; line-height:1.5;
+}
+.first-deal-guide strong { color:#f8d898; }
+.first-deal-guide button.quiet { min-height:34px; padding:4px 0; color:inherit; text-decoration:underline; pointer-events:auto; }
+.tutorial-steps { margin:0; padding-inline-start:1.35em; line-height:1.65; }
+.tutorial-steps li+li { margin-top:0.7em; }
+@media(max-width:760px) { .first-deal-guide button.quiet { min-height:44px; } }
 #app.at-counter .bench-focus .bench-price-risk { color:#f3c2ad; border-inline-start:2px solid #b8785c; padding-inline-start:6px; }
 
 #app.at-counter .market-price-note.price-negative { color:#efbda2; }
