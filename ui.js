@@ -94,6 +94,7 @@ function header(){return `<header class="topbar"><a class="brand" href="#" data-
 const openingTitles={standard:'openingStandard',appraiser:'openingAppraiser',stockkeeper:'openingStockkeeper'};
 const firstTradeSteps=['marks','dust','haggle','buy','sell'];
 const practiceLabels={marks:'counterFirstMarks',dust:'counterFirstDust',haggle:'counterFirstPrice',buy:'tutorialBuy',next:'tutorialNext',stock:'tutorialStock',sell:'tutorialSell',retry:'tutorialRetryHint'};
+const practiceTitles={marks:'inspect',dust:'dust',haggle:'bargain',buy:'tutorialBuyTitle',next:'tutorialNextTitle',stock:'placeOnDesk',sell:'tutorialSellTitle',retry:'tutorialRetryTitle'};
 function practiceStep(){
  if(!state?.practiceTrade||state.phase!=='trade'||state.day!==1)return '';
  if(state.step===1)return state.selected?'sell':'stock';
@@ -108,8 +109,9 @@ function practiceStep(){
 function practiceHint(step){
  const n=step==='next'||step==='stock'?5:step==='retry'?3:firstTradeSteps.indexOf(step)+1;
  return `<div class="first-deal-guide" aria-label="${esc(t('tutorial'))}">
- <div role="status"><strong>${esc(t('tutorialProgress',{n}))}</strong><p>${esc(t(practiceLabels[step]))}</p></div>
- ${step==='retry'?btn(t('tutorialRetry'),'tutorial-retry','outline'):''}${btn(t(practiceOriginal?'tutorialReturn':'tutorialSkip'),'tutorial-skip','quiet')}</div>`;
+ <div role="status"><div class="tutorial-heading"><strong>${esc(t(practiceTitles[step]))}</strong><small>${esc(t('tutorialProgress',{n}))}</small></div>
+ <p>${esc(t(practiceLabels[step]))}</p></div>
+ <div class="tutorial-actions">${step==='retry'?btn(t('tutorialRetry'),'tutorial-retry','outline'):''}${btn(t(practiceOriginal?'tutorialReturn':'tutorialSkip'),'tutorial-skip','quiet')}</div></div>`;
 }
 function welcome(){
  return `<section class="welcome" style="${roomClock()}">${atmosphere()}<div class="welcome-copy">
@@ -247,8 +249,8 @@ function openingStage(guest){
  ${briefing?`<div class="opening-briefing">
   <p class="opening-date">${esc(t('openingDay',{n:state.day}))} · ${esc(t('shopClosed'))}</p>
   <h1>${esc(t('openingLesson'))}</h1>
-  <ul>${[['prop-marks','openingLens'],['prop-dust','openingCloth'],['prop-stamp','openingSeal']].map(([symbol,label])=>`<li>${icon(symbol)}${esc(t(label))}</li>`).join('')}</ul>
-  ${btn(t('start'),'opening-unlock','primary')}${practiceOriginal?btn(t('tutorialReturn'),'tutorial-return','quiet'):''}
+  <ul>${[['prop-marks',bt('lens'),'openingLens'],['prop-dust',bt('cloth'),'openingCloth'],['prop-stamp',t('openingSealName'),'openingSeal']].map(([symbol,name,hint])=>`<li>${icon(symbol)}<div><strong>${esc(name)}</strong><small>${esc(t(hint))}</small></div></li>`).join('')}</ul>
+  <div class="opening-actions">${btn(t('start'),'opening-unlock','primary')}${practiceOriginal?btn(t('tutorialReturn'),'tutorial-return','quiet'):''}</div>
  </div>`:`<p class="opening-date opening-banner" role="status">${esc(t('openingDay',{n:state.day}))} · ${esc(t('openingArrives'))}</p>
  ${btn(t('openingSkip'),'opening-skip','quiet')}`}
  </div></div></section>`;
@@ -267,6 +269,7 @@ function stage(previous,openingHandoff){
  const response=!arrival&&(!!negotiation&&(previous?.negotiation!==negotiation||Number(previous?.bids)!==bidCount)||
   guest.questioned&&previous?.questioned!=='yes');
  const guideStep=practiceStep();
+ const guide=guideStep&&counterMode==='idle'?practiceHint(guideStep):'';
  const guestCue=guest.left?(response?'leave':'hidden'):openingHandoff?'settled':arrival?'arrive':response?'respond':'';
  const seller=guest.kind==='seller';
  const item=E.currentItem(state);
@@ -374,8 +377,8 @@ function stage(previous,openingHandoff){
  ${guestCue==='hidden'?'':`<div class="portrait" data-cue="${guestCue}" role="img" ${guest.left?'aria-hidden="true"':`aria-label="${esc(tx(person.name))}"`} style="--person-x:${(guest.person%3)*50}%;--person-y:${Math.floor(guest.person/3)*100}%"></div>`}
  <div class="guest-overlay"${arrival||response?' data-guest-line':''}><div class="guest-head"><div><span class="eyebrow">${esc(t('guest',{n:state.step+1}))} · ${esc(t(guest.kind))}</span><h2>${esc(tx(person.name))}</h2></div></div>
  <div class="speech"><p>${esc(statement)}</p>
- ${answer?`<p class="guest-answer">${esc(answer)}</p>`:''}
- ${guideStep&&counterMode==='idle'?practiceHint(guideStep):''}</div></div>
+ ${answer?`<p class="guest-answer">${esc(answer)}</p>`:''}</div>
+ ${guide?`<div class="scene-practice">${guide}</div>`:''}</div>
  ${displayed?`<div data-cue="${lotCue}" ${lifting?'data-lift':''} ${handoff?'aria-hidden="true"':''} class="artifact ${displayed.clues.includes('dust')?'revealed':''}" style="${spriteStyle(displayed.id)}">
  ${art(displayed,'large')}
  ${dusting?`<canvas id="dust-canvas" width="84" height="84" aria-hidden="true"></canvas><span class="bench-brush bench-prop prop-dust" aria-hidden="true" hidden></span>`:''}
@@ -386,6 +389,7 @@ function stage(previous,openingHandoff){
  ${inspectable&&!closeup?btn(bt('look'),'look','artifact-probe'):''}
  </div>`:returning||guest.left?'':`<div class="stage-empty">${esc(t('noItem'))}</div>`}
  </div>
+ ${guide?`<div class="narrow-practice">${guide}</div>`:''}
  ${closeup?`<div class="bench-focus">
   <div class="bench-focus-heading">
   ${focusTool?`<span class="bench-tool-label"><kbd>${focusTool[0]}</kbd>${esc(t(focusTool[1]))}</span>`:''}
@@ -515,9 +519,12 @@ function receiptPanel(receipt){
  const correct=lot?.verified&&lot.verdict&&(lot.verdict==='fake')===lot.fake;
  return `<div class="receipt ${buying?'buy':'sell'}">
  <div class="stamp" aria-hidden="true">${esc(t(buying?'receivedStamp':'soldStamp'))}</div>
- <div class="receipt-heading"><span>${esc(name)}</span><strong>${esc(t(buying?'paid':'earned',{n:n(receipt.amount)}))}</strong>
+ <div class="receipt-heading"><span>${esc(name)}</span><strong>${esc(receipt.practiceCompleted?t('tutorialRecap'):t(buying?'paid':'earned',{n:n(receipt.amount)}))}</strong>
  ${buying?`<p>${esc(t('owned'))}</p>`:receipt.practiceCompleted?
-  `<p class="tutorial-recap">${esc(t('tutorialRecap',{sale:n(receipt.amount),cost:n(E.lotCost(shown)),profit:signedAmount(receipt.profit)}))}</p>`:
+  `<dl class="tutorial-recap" aria-label="${esc(t('tutorialRecap'))}">
+  <div><dt>${esc(t('tutorialCost'))}</dt><dd>${esc(n(E.lotCost(shown)))} ◇</dd></div>
+  <div><dt>${esc(t('tutorialSale'))}</dt><dd>${esc(n(receipt.amount))} ◇</dd></div>
+  <div><dt>${esc(t('tutorialProfit'))}</dt><dd class="${receipt.profit>=0?'jade':'red'}">${esc(signedAmount(receipt.profit))} ◇</dd></div></dl>`:
   `<p>${esc(t('profit'))} <b class="${receipt.profit>=0?'jade':'red'}">${esc(signedAmount(receipt.profit))}</b> ◇</p>`}
  ${receipt.tradeIn?`<p class="jade">${esc(t('tradeInReceipt',{name:tx(E.goods[receipt.tradeIn.id].name),n:n(receipt.tradeIn.credit)}))}</p>`:''}
  ${displayed?`<p class="jade">${esc(t('receiptDisplayed'))}</p>`:''}
@@ -865,7 +872,7 @@ function quoteBoard(terms,guest){
   ${practiceStep()==='haggle'?`<p class="tutorial-quote">${esc(t('tutorialQuote'))}</p>`:''}
   ${note?`<p class="quote-note" id="quote-note" role="status">${esc(t(note))}</p>`:''}
   <div class="quote-board-sides">
-   <div class="guest-quote-card"><span>${esc(t(discount?'discountReference':'currentGuestPrice'))} · ${esc(profile)}</span><b>${n(current)} ◇</b></div>
+   <div class="guest-quote-card"><span>${esc(t(discount?'discountReference':'currentGuestPrice'))}</span><b>${n(current)} ◇</b><small class="quote-stance">${esc(profile)}</small></div>
    <div class="player-quote-card"><label for="quote-price">${esc(t('myDraftPrice'))}</label><output for="quote-price">${n(defaultPrice)} ◇</output></div>
   </div>
   <input class="quote-beam" id="quote-price" type="range" aria-describedby="${note?'quote-note ':''}quote-economics quote-reaction" min="${min}" max="${max}" value="${defaultPrice}" step="1">
@@ -965,7 +972,7 @@ function guideBody(){
  </div>`;
 }
 function renderDialog(){let title=t(activeDialog),body='';if(activeDialog==='guide')body=guideBody();
- if(activeDialog==='tutorial')body=`<ol class="tutorial-steps">${firstTradeSteps.map(step=>`<li>${esc(t(practiceLabels[step]))}</li>`).join('')}</ol>
+ if(activeDialog==='tutorial')body=`<ol class="tutorial-steps">${firstTradeSteps.map(step=>`<li><strong>${esc(t(practiceTitles[step]))}</strong><p>${esc(t(practiceLabels[step]))}</p></li>`).join('')}</ol>
  ${state?`<p class="tutorial-save-note">${esc(t('tutorialSaveNote'))}</p>`:''}
  ${btn(t('tutorialStart'),'tutorial-start','primary tutorial-start')}`;
  if(activeDialog==='inventory')body=inventoryBody();
@@ -1120,6 +1127,9 @@ function showBench(mode,focus){
   {mode:counterMode,folio:!!$('.reference-folio')?.open}:null;
  counterMode=mode;
  render();
+ if(mode==='bargain'&&matchMedia('(max-width:760px)').matches){
+  $('.bench-bargain')?.scrollIntoView({block:'nearest',behavior:'instant'});
+ }
  if(focus)$(focus)?.focus({preventScroll:true});
 }
 // Contact zones sampled from the two sprite atlases, in catalog order.
