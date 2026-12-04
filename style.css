@@ -2348,14 +2348,20 @@ body:has(#app:is(.at-title,.at-counter))::before { content:none; }
 .tutorial-steps { margin:0; padding-inline-start:1.35em; line-height:1.65; }
 .tutorial-steps li+li { margin-top:0.7em; }
 #drawer .tutorial-start { margin-top:16px; min-height:44px; }
+#drawer .dialog-body .tutorial-save-note { margin-top:14px; color:#5c472f; }
 #app.at-counter :is(
  [data-guide-step=marks] .tool[data-value=marks],
  [data-guide-step=dust] .tool[data-value=dust],
  [data-guide-step=haggle] .price-tag-wrap[data-action=haggle],
  [data-guide-step=next] .receipt-next-actions .next-bell,
+ [data-guide-step=stock] .counter-dock [data-action=inventory],
  [data-guide-step=buy] .deal-seal,
  [data-guide-step=sell] .deal-seal
  ):not(:disabled) { outline:2px solid #edc983; outline-offset:2px; }
+#drawer [data-practice-stock] .card-actions [data-action=select] { background:#304b3e; color:#fff0c7; outline:2px solid #927048; }
+#app.at-counter .bench-focus .tutorial-tool-next { background:#ead0a0; color:#352517; border:1px solid #bc955d; }
+#app.at-counter .bench-focus .tutorial-evidence { border-inline-start:2px solid #af885c; padding-inline-start:7px; }
+#app.at-counter .receipt .tutorial-recap { color:#31533e; font-weight:700; }
 #app.at-counter .tutorial-quote { color:#573c25; border-inline-start:2px solid #a3754d; padding-inline-start:6px; font-size:12px; }
 @media(max-width:760px) { .first-deal-guide button.quiet { min-height:44px; } }
 
@@ -2401,6 +2407,7 @@ body:has(#app:is(.at-title,.at-counter))::before { content:none; }
 .opening-briefing li { display:flex; align-items:center; gap:9px; padding:5px 0; border-block-end:1px solid #a6875c50; font-size:14px; }
 .opening-briefing .bench-prop { inline-size:36px; block-size:36px; flex:none; }
 .opening-briefing button { min-height:44px; color:#332518; background:#ead0a0; border:2px double #93714d; }
+.opening-briefing button.quiet { margin-inline-start:8px; }
 .opening-banner,.daily-opening [data-action=opening-skip] {
  position:absolute; left:12px; top:max(12px,env(safe-area-inset-top)); z-index:4;
  color:#f9e4b7; background:#18251fef; border:1px solid #8e754e; padding:8px 12px;

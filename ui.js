@@ -4,6 +4,7 @@ const E=DustJade,$=s=>document.querySelector(s),STORE='dust-jade-counter-save-v1
 let state=null,screen='welcome',activeDialog=null,dialogOpener=null,corrupt=false,storageError=false,toastTimer,revision=0;
 let counterMode='idle',benchOpener=null,lensPoint=null,lensZoom=2,redrawLens=null;
 let shopOpening='',openingTimer;
+let practiceOriginal=null;
 let returnEvidence=null;
 let catalogCategory=0,catalogId=0;
 let inventoryFilter='all';
@@ -87,15 +88,15 @@ function sound(type='tap'){
  if(!clip.paused)clip.currentTime=0;
  clip.play().catch(()=>{});
 }
-function save(includeRun=true){try{if(includeRun&&state)localStorage.setItem(STORE,JSON.stringify(state));localStorage.setItem(PREF,JSON.stringify(pref));}catch{storageError=true;}}
+function save(includeRun=true){try{if(includeRun&&state&&!practiceOriginal)localStorage.setItem(STORE,JSON.stringify(state));localStorage.setItem(PREF,JSON.stringify(pref));}catch{storageError=true;}}
 function toast(message){$('#toast').textContent=message;$('#toast').classList.add('shown');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('shown'),3400);}
 function header(){return `<header class="topbar"><a class="brand" href="#" data-action="home" aria-label="${esc(t('title'))}"><img src="./assets/seal.svg" alt=""><div><strong>${esc(t('title'))}</strong><span>DUST & JADE</span></div></a><div class="header-buttons">${btn(pref.lang==='zh'?'EN':'中文','lang','quiet lang')}${btn('','settings','icon','',false,t('settings'),'settings')}</div></header>`;}
 const openingTitles={standard:'openingStandard',appraiser:'openingAppraiser',stockkeeper:'openingStockkeeper'};
 const firstTradeSteps=['marks','dust','haggle','buy','sell'];
-const practiceLabels={marks:'counterFirstMarks',dust:'counterFirstDust',haggle:'counterFirstPrice',buy:'tutorialBuy',next:'tutorialNext',sell:'tutorialSell',retry:'tutorialRetryHint'};
+const practiceLabels={marks:'counterFirstMarks',dust:'counterFirstDust',haggle:'counterFirstPrice',buy:'tutorialBuy',next:'tutorialNext',stock:'tutorialStock',sell:'tutorialSell',retry:'tutorialRetryHint'};
 function practiceStep(){
  if(!state?.practiceTrade||state.phase!=='trade'||state.day!==1)return '';
- if(state.step===1)return 'sell';
+ if(state.step===1)return state.selected?'sell':'stock';
  if(state.step!==0)return '';
  if(state.receipt?.kind==='buy')return 'next';
  const guest=E.visitor(state);
@@ -105,10 +106,10 @@ function practiceStep(){
  return guest.deal?.rounds?'buy':'haggle';
 }
 function practiceHint(step){
- const n=step==='next'?5:step==='retry'?3:firstTradeSteps.indexOf(step)+1;
+ const n=step==='next'||step==='stock'?5:step==='retry'?3:firstTradeSteps.indexOf(step)+1;
  return `<div class="first-deal-guide" aria-label="${esc(t('tutorial'))}">
  <div role="status"><strong>${esc(t('tutorialProgress',{n}))}</strong><p>${esc(t(practiceLabels[step]))}</p></div>
- ${step==='retry'?btn(t('tutorialRetry'),'tutorial-retry','outline'):''}${btn(t('tutorialSkip'),'tutorial-skip','quiet')}</div>`;
+ ${step==='retry'?btn(t('tutorialRetry'),'tutorial-retry','outline'):''}${btn(t(practiceOriginal?'tutorialReturn':'tutorialSkip'),'tutorial-skip','quiet')}</div>`;
 }
 function welcome(){
  return `<section class="welcome" style="${roomClock()}">${atmosphere()}<div class="welcome-copy">
@@ -199,7 +200,7 @@ function inventoryCard(i,guest){
  const restriction=matches?E.saleRestriction(state,i):'';
  const status=state.pawn?.uid===i.uid?'pawnedTag':i.held?'heldTag':!matches?'':
   restriction?i.verified?'stockRefused':'trayAudit':E.offer(state,i)>guest.budget?'trayOverBudget':'stockReady';
- return `<article class="inventory-card ${state.selected===i.uid?'selected':''}" draggable="true" data-uid="${esc(i.uid)}">
+ return `<article class="inventory-card ${state.selected===i.uid?'selected':''}" draggable="true" data-uid="${esc(i.uid)}"${practiceStep()==='stock'&&matches?' data-practice-stock':''}>
  <button class="inventory-well" type="button" tabindex="-1" data-action="select" data-value="${esc(i.uid)}" data-turn="${revision}" aria-label="${esc(t('placeOnDesk')+' · '+name)}">${art(i)}</button>
  <div class="inventory-copy"><div class="inventory-label"><strong>${esc(name)}</strong>${status?`<small class="inventory-tag ${i.held?'held-ticket':''}" data-stock-status="${status}">${esc(t(status))}</small>`:''}</div><span>${esc(cat(i))} · ${esc(t('cost'))} ${n(E.lotCost(i))} ◇</span>
  ${i.verified?`<span class="${i.fake?'red':'jade'}">${esc(t(i.fake?'fake':'true'))} · ${esc(t(i.worn?'qualityWorn':'qualitySound'))} · ${esc(t('value'))} ${E.trueValue(i)}</span>`:`<span>${esc(t('unknown'))}</span>`}
@@ -247,7 +248,7 @@ function openingStage(guest){
   <p class="opening-date">${esc(t('openingDay',{n:state.day}))} · ${esc(t('shopClosed'))}</p>
   <h1>${esc(t('openingLesson'))}</h1>
   <ul>${[['prop-marks','openingLens'],['prop-dust','openingCloth'],['prop-stamp','openingSeal']].map(([symbol,label])=>`<li>${icon(symbol)}${esc(t(label))}</li>`).join('')}</ul>
-  ${btn(t('start'),'opening-unlock','primary')}
+  ${btn(t('start'),'opening-unlock','primary')}${practiceOriginal?btn(t('tutorialReturn'),'tutorial-return','quiet'):''}
  </div>`:`<p class="opening-date opening-banner" role="status">${esc(t('openingDay',{n:state.day}))} · ${esc(t('openingArrives'))}</p>
  ${btn(t('openingSkip'),'opening-skip','quiet')}`}
  </div></div></section>`;
@@ -394,16 +395,19 @@ function stage(previous,openingHandoff){
   ${estimateRange?`<div class="appraisal-estimate"><span>${esc(t('estimate'))}</span><b>${esc(estimateRange)} ◇</b></div>`:''}</div>`:''}
   ${dusting?`<p>${esc(bt('dust'))}</p><div id="dust-message"><span>${esc(t('wipeProgress',{n:0}))}</span><progress max="100" value="0" aria-label="${esc(t('wipe'))}"></progress></div>`:''}
   ${activeClue&&['marks','aura'].includes(counterMode)?`<p>${esc(clueText(visible,activeClue.key))}</p>`:''}
+  ${counterMode==='marks'&&guideStep==='dust'?`<p class="tutorial-evidence">${esc(t('tutorialAfterMarks'))}</p>`:''}
   ${counterMode==='marks'&&!mark?`<p class="lens-instruction">${esc(t('lensSearch'))}</p>`:''}
   ${counterMode==='look'?`<p>${esc(tx(E.goods[visible.id].desc))}</p>`:''}
   ${counterMode==='material'?clues.filter(clue=>clue.tool==='dust'&&clue.key!=='dustSound').map(clue=>`<p class="bench-finding" data-finding="${clue.key}">${esc(clueText(visible,clue.key))}</p>`).join(''):''}
+  ${counterMode==='material'&&guideStep==='haggle'?`<p class="tutorial-evidence">${esc(t('tutorialAfterDust'))}</p>`:''}
   ${readyToTrade&&(dealNotice||quoteDifference&&quoteTone==='red')?`<p class="bench-price-risk">${esc(dealNotice||t('quoteRiskHigh',{n:n(quoteDifference)}))}</p>`:''}
   <div class="bench-focus-actions">${dusting?`<button class="outline" type="button" data-dust-finish>${esc(t('wipeButton'))}</button>`:''}
+  ${counterMode==='marks'&&guideStep==='dust'?btn(t('tutorialTakeCloth'),'inspect','tutorial-tool-next','dust'):''}
   ${counterMode==='marks'?btn(t(mark?'lensReturn':'lensFocus'),'lens-focus','quiet lens-align')+btn(t('lensNear',{n:lensZoom}),'lens-zoom','quiet lens-switch'):''}
   ${btn(readyToTrade?t('toolSetDown',{key:focusTool[0]}):dusting?bt('done'):bt('down'),'bench-close','quiet')}</div>
   ${readyToTrade?`<div class="bench-fast-deal">
   ${canTrade?btn(t(seller?'dealBuy':'dealSell')+' '+n(amount)+' ◇','trade','bench-deal-price','',false,tradeLabel):''}
-  ${canNegotiate?btn(t(seller&&quoteTerms?.proof?'bidWithWear':'bargain'),'haggle','quiet',seller&&quoteTerms?.proof?'proof':''):''}
+  ${canNegotiate?btn(t(seller&&quoteTerms?.proof?'bidWithWear':'bargain'),'haggle',guideStep==='haggle'?'quiet tutorial-tool-next':'quiet',seller&&quoteTerms?.proof?'proof':''):''}
  ${!guideStep&&counterDeals&&challenges.length?btn(t('challengeOpen'),'expose','quiet'):''}
   ${exchanges.length?btn(t('tradeIn'),'exchange','quiet'):''}
   ${restriction==='heldStock'?holdButton(item):''}
@@ -492,7 +496,8 @@ function priceSlip({seller,matches,amount,guest,canNegotiate,noPriceRoom,purse,r
 function receiptPanel(receipt){
  const shown=receipt.item??E.currentItem(state);
  const name=shown?tx(E.goods[shown.id].name):'';
- const next=btn(t('next')+' · B','next','primary small next-bell','',false,'','prop-call');
+ const next=receipt.practiceCompleted&&practiceOriginal?btn(t('tutorialReturn'),'tutorial-return','primary small'):
+  btn(t('next')+' · B','next','primary small next-bell','',false,'','prop-call');
  if(receipt.kind==='assessment'){
   return `<div class="receipt assessment-receipt">
    <div class="stamp" aria-hidden="true">${esc(t('assessmentStamp'))}</div>
@@ -511,7 +516,9 @@ function receiptPanel(receipt){
  return `<div class="receipt ${buying?'buy':'sell'}">
  <div class="stamp" aria-hidden="true">${esc(t(buying?'receivedStamp':'soldStamp'))}</div>
  <div class="receipt-heading"><span>${esc(name)}</span><strong>${esc(t(buying?'paid':'earned',{n:n(receipt.amount)}))}</strong>
- ${buying?`<p>${esc(t('owned'))}</p>`:`<p>${esc(t('profit'))} <b class="${receipt.profit>=0?'jade':'red'}">${esc(signedAmount(receipt.profit))}</b> ◇</p>`}
+ ${buying?`<p>${esc(t('owned'))}</p>`:receipt.practiceCompleted?
+  `<p class="tutorial-recap">${esc(t('tutorialRecap',{sale:n(receipt.amount),cost:n(E.lotCost(shown)),profit:signedAmount(receipt.profit)}))}</p>`:
+  `<p>${esc(t('profit'))} <b class="${receipt.profit>=0?'jade':'red'}">${esc(signedAmount(receipt.profit))}</b> ◇</p>`}
  ${receipt.tradeIn?`<p class="jade">${esc(t('tradeInReceipt',{name:tx(E.goods[receipt.tradeIn.id].name),n:n(receipt.tradeIn.credit)}))}</p>`:''}
  ${displayed?`<p class="jade">${esc(t('receiptDisplayed'))}</p>`:''}
  ${lot?.held?`<p class="held-ticket">${esc(t('heldTag'))}</p>`:''}
@@ -959,6 +966,7 @@ function guideBody(){
 }
 function renderDialog(){let title=t(activeDialog),body='';if(activeDialog==='guide')body=guideBody();
  if(activeDialog==='tutorial')body=`<ol class="tutorial-steps">${firstTradeSteps.map(step=>`<li>${esc(t(practiceLabels[step]))}</li>`).join('')}</ol>
+ ${state?`<p class="tutorial-save-note">${esc(t('tutorialSaveNote'))}</p>`:''}
  ${btn(t('tutorialStart'),'tutorial-start','primary tutorial-start')}`;
  if(activeDialog==='inventory')body=inventoryBody();
  if(activeDialog==='display')body=`<p>${esc(t('displayCopy'))}</p>${state.inventory.map(i=>`<div class="display-choice">${art(i)}<strong>${esc(tx(E.goods[i.id].name))}</strong>${btn(t((state.display||[]).includes(i.uid)?'takeDisplay':'putDisplay'),'display','outline',i.uid)}</div>`).join('')}`;
@@ -1445,28 +1453,44 @@ function startNew(market,practice=!market&&!pref.practiceDone){
  const seed=market?.seed??crypto.getRandomValues(new Uint32Array(1))[0];
  const options={counterDeals:true,recentOpenings,openingId:market?.openingId,opening:market?.opening};
  state=practice?pickPracticeCase(seed,options):E.create(seed,options);
- pref.openings=[state.lotOrder[0],...recentOpenings].slice(0,3);
+ if(!practiceOriginal)pref.openings=[state.lotOrder[0],...recentOpenings].slice(0,3);
  state.openingPending=true;
  screen='game';corrupt=false;closeDialog();beginDailyOpening();
 }
+function resumeShop(keyboard){
+ screen='game';
+ if(state.openingPending===true&&state.phase==='trade'&&state.step===0){beginDailyOpening();return;}
+ render();if(keyboard&&state.phase==='trade')focusFirstTool();
+}
+function leavePractice(keyboard,goHome=false){
+ state=practiceOriginal;
+ // Another tab may have advanced the saved shop while this one was practicing.
+ try{state=E.restore(JSON.parse(localStorage.getItem(STORE)))??state;}catch{}
+ practiceOriginal=null;
+ clearTimeout(openingTimer);
+ shopOpening='';counterMode='idle';returnEvidence=null;benchOpener=null;
+ closeDialog();
+ if(goHome){screen='welcome';render();return;}
+ resumeShop(keyboard);
+}
 function dispatch(action,value,turn,keyboard=false){if(turn!==undefined&&Number(turn)!==revision)return;
+ if(practiceOriginal&&(action==='tutorial-return'||action==='home'||action==='next'&&state.receipt?.practiceCompleted)){
+  leavePractice(keyboard,action==='home');return;
+ }
  if(shopOpening){
   if(action==='opening-unlock')openShutters();
   if(action==='opening-skip')finishOpening();
   return;
  }
  if(action==='lang'){pref.lang=pref.lang==='zh'?'en':'zh';render();return;}if(action==='close'){closeDialog();return;}if(action==='home'){counterMode='idle';screen='welcome';render();return;}if(action==='start'){startNew();return;}if(action==='new'){if(state&&state.phase!=='end'&&!confirm(t('confirmNew')))return;startNew();return;}
- if(action==='resume'){
-  screen='game';
-  if(state.openingPending===true&&state.phase==='trade'&&state.step===0){beginDailyOpening();return;}
-  render();if(keyboard)focusFirstTool();return;
- }
+ if(action==='resume'){resumeShop(keyboard);return;}
  if(['guide','tutorial','settings','inventory','market','display'].includes(action)&&(!value||action!=='display')){openDialog(action);return;}
  if(action==='tutorial-start'&&screen==='welcome'&&activeDialog==='tutorial'){
-  if(state&&state.phase!=='end'&&!confirm(t('confirmNew')))return;
+  practiceOriginal=state;
   startNew(undefined,true);return;
  }
  if(action==='tutorial-skip'){
+  if(practiceOriginal){leavePractice(keyboard);return;}
   delete state.practiceTrade;
   pref.practiceDone=true;
   render();
@@ -1659,9 +1683,9 @@ function dispatch(action,value,turn,keyboard=false){if(turn!==undefined&&Number(
   result=E.trade(state,value);
   if(!result.ok){toast(t(result.key));return;}
   if(guideStep==='sell'){
+   result.receipt.practiceCompleted=true;
    delete state.practiceTrade;
    pref.practiceDone=true;
-   notice=t('tutorialComplete');
   }
   counterMode='idle';
   $('#toast').classList.remove('shown');
@@ -1669,6 +1693,7 @@ function dispatch(action,value,turn,keyboard=false){if(turn!==undefined&&Number(
  }
  if(action==='next'){
   E.next(state);
+  if(guideStep==='next')state.selected=null;
   $('#toast').classList.remove('shown');
   if(state.phase==='trade')sound('arrival');
  }
@@ -1691,7 +1716,7 @@ function dispatch(action,value,turn,keyboard=false){if(turn!==undefined&&Number(
  render();if(notice)toast(notice);
  if(action==='trade'||action==='assess')$('.receipt .stamp')?.classList.add('stamp-hit');
  if(keyboard&&['trade','assess'].includes(action)){
-  $('.receipt-next-actions [data-action="next"]')?.focus();
+  $('.receipt-next-actions button')?.focus();
  }
  if(keyboard&&action==='verify'&&state.receipt&&document.activeElement===document.body){
   $('.receipt-stock-actions button:not(:disabled), .receipt-next-actions [data-action="next"]')?.focus();
