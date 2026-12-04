@@ -72,7 +72,7 @@ function clueText(item,key){
 function spriteStyle(id){
  const sheet=id<12?'items':'market-items';
  const sprite=id%12;
- return `--item-atlas:url('./assets/${sheet}.webp');--item-x:${(sprite%4)*100/3}%;--item-y:${Math.floor(sprite/4)*50}%`;
+ return `--item-atlas:url('./assets/${sheet}.webp');--item-detail-atlas:url('./assets/${sheet}-detail.webp');--item-x:${(sprite%4)*100/3}%;--item-y:${Math.floor(sprite/4)*50}%`;
 }
 function art(item,classes=''){
  return `<span role="img" aria-label="${esc(tx(E.goods[item.id].name))}" class="item-art ${classes}" style="${spriteStyle(item.id)}"></span>`;
@@ -111,7 +111,8 @@ function practiceHint(step){
  return `<div class="first-deal-guide" aria-label="${esc(t('tutorial'))}">
  <div role="status"><div class="tutorial-heading"><strong>${esc(t(practiceTitles[step]))}</strong><small>${esc(t('tutorialProgress',{n}))}</small></div>
  <p>${esc(t(practiceLabels[step]))}</p></div>
- <div class="tutorial-actions">${step==='retry'?btn(t('tutorialRetry'),'tutorial-retry','outline'):''}${btn(t(practiceOriginal?'tutorialReturn':'tutorialSkip'),'tutorial-skip','quiet')}</div></div>`;
+ <div class="tutorial-actions">${step==='marks'?btn(t('tutorialTakeLens'),'inspect','tutorial-first-action','marks',false,'','prop-marks'):''}
+ ${step==='retry'?btn(t('tutorialRetry'),'tutorial-retry','outline'):''}${btn(t(practiceOriginal?'tutorialReturn':'tutorialSkip'),'tutorial-skip','quiet')}</div></div>`;
 }
 function welcome(){
  return `<section class="welcome" style="${roomClock()}">${atmosphere()}<div class="welcome-copy">
@@ -249,8 +250,11 @@ function openingStage(guest){
  ${briefing?`<div class="opening-briefing">
   <p class="opening-date">${esc(t('openingDay',{n:state.day}))} · ${esc(t('shopClosed'))}</p>
   <h1>${esc(t('openingLesson'))}</h1>
-  <ul>${[['prop-marks',bt('lens'),'openingLens'],['prop-dust',bt('cloth'),'openingCloth'],['prop-stamp',t('openingSealName'),'openingSeal']].map(([symbol,name,hint])=>`<li>${icon(symbol)}<div><strong>${esc(name)}</strong><small>${esc(t(hint))}</small></div></li>`).join('')}</ul>
+  <p class="opening-story">${esc(t('openingStory',{n:n(E.CFG.license)}))}</p>
+  <p class="opening-mission">${esc(t('openingFirstGuest'))}</p>
   <div class="opening-actions">${btn(t('start'),'opening-unlock','primary')}${practiceOriginal?btn(t('tutorialReturn'),'tutorial-return','quiet'):''}</div>
+  <details class="opening-kit"><summary>${esc(t('openingTools'))}</summary>
+  <ul>${[['prop-marks',bt('lens'),'openingLens'],['prop-dust',bt('cloth'),'openingCloth'],['prop-stamp',t('openingSealName'),'openingSeal']].map(([symbol,name,hint])=>`<li>${icon(symbol)}<div><strong>${esc(name)}</strong><small>${esc(t(hint))}</small></div></li>`).join('')}</ul></details>
  </div>`:`<p class="opening-date opening-banner" role="status">${esc(t('openingDay',{n:state.day}))} · ${esc(t('openingArrives'))}</p>
  ${btn(t('openingSkip'),'opening-skip','quiet')}`}
  </div></div></section>`;
@@ -1245,7 +1249,7 @@ function lensImage(id){
  const name=id<12?'items':'market-items';
  if(!lensImages.has(name)){
   const sprite=new Image();
-  sprite.src='./assets/'+name+'.webp';
+  sprite.src='./assets/'+name+'-detail.webp';
   lensImages.set(name,sprite);
  }
  return lensImages.get(name);
@@ -1286,8 +1290,9 @@ function paintSeal(ctx,site,left,top,pixel,mark,id){
  ctx.globalCompositeOperation='source-over';
 }
 function drawLotCrop(ctx,sprite,id,left,top,side,size){
- ctx.imageSmoothingEnabled=false;
- ctx.drawImage(sprite,id%4*72+left,Math.floor((id%12)/4)*72+top,side,side,0,0,size,size);
+ const scale=sprite.naturalWidth/(4*72);
+ ctx.imageSmoothingEnabled=true;
+ ctx.drawImage(sprite,(id%4*72+left)*scale,(Math.floor((id%12)/4)*72+top)*scale,side*scale,side*scale,0,0,size,size);
 }
 function mountReference(folio,lot,surface){
  const sprite=lensImage(lot.id);
