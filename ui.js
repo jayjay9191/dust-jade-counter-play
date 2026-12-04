@@ -7,11 +7,11 @@ let shopOpening='',openingTimer;
 let returnEvidence=null;
 let catalogCategory=0,catalogId=0;
 let inventoryFilter='all';
-let pref={lang:'zh',mute:false,motion:matchMedia('(prefers-reduced-motion: reduce)').matches,skip:false,openings:[],firstTradeDone:false};
+let pref={lang:'zh',mute:false,motion:matchMedia('(prefers-reduced-motion: reduce)').matches,skip:false,openings:[],practiceDone:false};
 try{
  const saved=JSON.parse(localStorage.getItem(PREF));
  if(saved)Object.assign(pref,{lang:saved.lang==='en'?'en':'zh',mute:!!saved.mute,motion:!!saved.motion,skip:!!saved.skip});
- pref.firstTradeDone=saved?.firstTradeDone===true;
+ pref.practiceDone=saved?.practiceDone===true;
  if(Array.isArray(saved?.openings))pref.openings=saved.openings.filter(id=>Number.isInteger(id)&&E.goods[id]).slice(0,3);
 }catch{}
 try{
@@ -91,8 +91,25 @@ function save(includeRun=true){try{if(includeRun&&state)localStorage.setItem(STO
 function toast(message){$('#toast').textContent=message;$('#toast').classList.add('shown');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('shown'),3400);}
 function header(){return `<header class="topbar"><a class="brand" href="#" data-action="home" aria-label="${esc(t('title'))}"><img src="./assets/seal.svg" alt=""><div><strong>${esc(t('title'))}</strong><span>DUST & JADE</span></div></a><div class="header-buttons">${btn(pref.lang==='zh'?'EN':'中文','lang','quiet lang')}${btn('','settings','icon','',false,t('settings'),'settings')}</div></header>`;}
 const openingTitles={standard:'openingStandard',appraiser:'openingAppraiser',stockkeeper:'openingStockkeeper'};
-const firstTradeSteps=['counterFirstMarks','counterFirstDust','counterFirstPrice'];
-const showingFirstTrade=()=>!pref.firstTradeDone&&state?.day===1&&state.step===0;
+const firstTradeSteps=['marks','dust','haggle','buy','sell'];
+const practiceLabels={marks:'counterFirstMarks',dust:'counterFirstDust',haggle:'counterFirstPrice',buy:'tutorialBuy',next:'tutorialNext',sell:'tutorialSell',retry:'tutorialRetryHint'};
+function practiceStep(){
+ if(!state?.practiceTrade||state.phase!=='trade'||state.day!==1)return '';
+ if(state.step===1)return 'sell';
+ if(state.step!==0)return '';
+ if(state.receipt?.kind==='buy')return 'next';
+ const guest=E.visitor(state);
+ if(guest.left)return 'retry';
+ if(!guest.item.clues.includes('marks'))return 'marks';
+ if(!guest.item.clues.includes('dust'))return 'dust';
+ return guest.deal?.rounds?'buy':'haggle';
+}
+function practiceHint(step){
+ const n=step==='next'?5:step==='retry'?3:firstTradeSteps.indexOf(step)+1;
+ return `<div class="first-deal-guide" aria-label="${esc(t('tutorial'))}">
+ <div role="status"><strong>${esc(t('tutorialProgress',{n}))}</strong><p>${esc(t(practiceLabels[step]))}</p></div>
+ ${step==='retry'?btn(t('tutorialRetry'),'tutorial-retry','outline'):''}${btn(t('tutorialSkip'),'tutorial-skip','quiet')}</div>`;
+}
 function welcome(){
  return `<section class="welcome" style="${roomClock()}">${atmosphere()}<div class="welcome-copy">
  <div class="shop-sign"><span class="sign-cords" aria-hidden="true"></span><img src="./assets/seal.svg" width="34" height="34" alt="">
@@ -172,7 +189,7 @@ function exchangeBoard(options,asking){
  ${btn(t('close'),'bench-close','quiet')}</div>`;
 }
 function holdButton(lot,classes='quiet'){
- return state.counterDeals&&state.consignment!==lot.uid&&state.pawn?.uid!==lot.uid?
+ return !state.practiceTrade&&state.counterDeals&&state.consignment!==lot.uid&&state.pawn?.uid!==lot.uid?
   btn(t(lot.held?'releaseStock':'holdStock'),'hold',classes,lot.uid):'';
 }
 function inventoryCard(i,guest){
@@ -235,7 +252,7 @@ function openingStage(guest){
  ${btn(t('openingSkip'),'opening-skip','quiet')}`}
  </div></div></section>`;
 }
-function stage(previous){
+function stage(previous,openingHandoff){
  const guest=E.visitor(state);
  if(!guest)return '';
  if(shopOpening)return openingStage(guest);
@@ -248,7 +265,8 @@ function stage(previous){
  const bidCount=guest.deal?.rounds||0;
  const response=!arrival&&(!!negotiation&&(previous?.negotiation!==negotiation||Number(previous?.bids)!==bidCount)||
   guest.questioned&&previous?.questioned!=='yes');
- const guestCue=guest.left?(response?'leave':'hidden'):arrival?'arrive':response?'respond':'';
+ const guideStep=practiceStep();
+ const guestCue=guest.left?(response?'leave':'hidden'):openingHandoff?'settled':arrival?'arrive':response?'respond':'';
  const seller=guest.kind==='seller';
  const item=E.currentItem(state);
  const returning=receipt?.kind==='sell'||receipt?.kind==='assessment';
@@ -268,12 +286,12 @@ function stage(previous){
  const quoteTerms=counterDeals?E.quoteTerms(state):null;
  const full=seller&&state.inventory.length>=E.capacity(state);
  const short=seller?Math.max(0,amount-state.cash):0;
- const canTrade=inspectable&&(seller?!full&&!short:matches&&!overBudget&&!restriction);
+ const canTrade=inspectable&&(!guideStep||guideStep==='buy'||guideStep==='sell')&&(seller?!full&&!short:matches&&!overBudget&&!restriction);
  const noPriceRoom=!seller&&matches&&!overBudget&&!offers.some(([percent])=>{
   const bid=E.proposal(state,percent);
   return bid>amount&&bid<=guest.budget;
  });
- const canNegotiate=counterDeals?!!quoteTerms&&!full:inspectable&&(seller?!full:matches&&!overBudget&&!noPriceRoom)&&!guest.haggled;
+ const canNegotiate=counterDeals?!!quoteTerms&&!full&&(!guideStep||guideStep==='haggle'||guideStep==='buy'):inspectable&&(seller?!full:matches&&!overBudget&&!noPriceRoom)&&!guest.haggled;
  const tradeLabel=item&&(seller||matches)?t(seller?'buyFor':'sellFor',{n:n(amount)}):t(seller?'buy':'sell');
  const attitude=E.bargainingRoom(state,guest,item);
  const trust=E.guestTrust(state,guest);
@@ -338,7 +356,6 @@ function stage(previous){
  const qualityHint=(counterDeals?challenges.length:1)&&E.canExpose(state)?'qualityCopyDeal':quality?.authenticity==='true'&&quality.condition==='worn'
   ?clues.some(clue=>clue.key==='dustRepaired')?'qualityRepairDeal':'qualityWornDeal':'';
  const held=visible?.clues.includes('dust');
- const firstTradeStep=showingFirstTrade()&&inspectable&&seller&&counterMode==='idle'?(!mark?0:!held?1:2):null;
  const tools=[['marks','inspect','lens'],['dust','dust','cloth'],['aura','spirit','needle']];
  const guestNotes=` ${receipt?'':`<p class="customer-attitude">${esc(attitudeLine)}${guest.attracted?' · '+esc(t('attracted')):''}${overBudget?' · '+esc(t('overBudget')):!seller&&item&&!matches&&!guest.left?' · '+esc(t('buyerUnavailable')):''}
  ${!guest.left&&trust?` <strong class="${trust>0?'jade':'red'}">${esc(t(trust>0?'patronTrust':'patronWary'))}</strong>`:''}</p>`}
@@ -346,19 +363,18 @@ function stage(previous){
  ${seller&&inspectable&&item.source?`<p class="lot-provenance">${esc(t(item.source+'Line'))}</p>`:''}
  ${seller&&inspectable&&state.marketWeek&&held&&item.worn?`<p class="documented-wear">${esc(t('documentedWear'))}</p>`:''}
  ${commission&&!receipt&&!guest.left?`<p class="commission-line">${esc(t('commissionBid',{rate:commission.rate,items:t(commission.id),category:cat(guest.pref)}))}${premium?` <strong>${esc(t('commissionExtra',{n:n(premium)}))}</strong>`:''}</p>`:''}`;
- return `<section class="counter-column" data-mode="${counterMode}" data-visit="${visit}" data-lot="${esc(visible?.uid)}" data-negotiation="${negotiation}" data-bids="${bidCount}" data-questioned="${guest.questioned?'yes':'no'}" data-cash="${state.cash}" data-receipt="${receipt?.kind||''}">
+ return `<section class="counter-column" data-guide-step="${guideStep}" data-mode="${counterMode}" data-visit="${visit}" data-lot="${esc(visible?.uid)}" data-negotiation="${negotiation}" data-bids="${bidCount}" data-questioned="${guest.questioned?'yes':'no'}" data-cash="${state.cash}" data-receipt="${receipt?.kind||''}">
  <div class="stage" data-drop="counter"${state.step===3?' data-late':''}${event?` data-market-event="${event.id}"`:''}>
  <div class="counter-view" style="${roomClock()}">
  <div class="stage-shade"></div>
  ${atmosphere()}
  ${event?`<div class="window-weather" aria-hidden="true">${Array.from({length:7},()=>'<i></i>').join('')}</div>`:''}
+ ${openingHandoff?`<div class="daily-walker walker-handoff" aria-hidden="true"><span style="--guest-row:${guest.person*20}%"></span></div>`:''}
  ${guestCue==='hidden'?'':`<div class="portrait" data-cue="${guestCue}" role="img" ${guest.left?'aria-hidden="true"':`aria-label="${esc(tx(person.name))}"`} style="--person-x:${(guest.person%3)*50}%;--person-y:${Math.floor(guest.person/3)*100}%"></div>`}
  <div class="guest-overlay"${arrival||response?' data-guest-line':''}><div class="guest-head"><div><span class="eyebrow">${esc(t('guest',{n:state.step+1}))} · ${esc(t(guest.kind))}</span><h2>${esc(tx(person.name))}</h2></div></div>
  <div class="speech"><p>${esc(statement)}</p>
  ${answer?`<p class="guest-answer">${esc(answer)}</p>`:''}
- ${firstTradeStep===null?'':`<div class="first-deal-guide" aria-label="${esc(t('tutorial'))}">
- <div role="status"><strong>${esc(t('tutorialProgress',{n:firstTradeStep+1}))}</strong><p>${esc(t(firstTradeSteps[firstTradeStep]))}</p></div>
- ${btn(t('tutorialSkip'),'tutorial-skip','quiet')}</div>`}</div></div>
+ ${guideStep&&counterMode==='idle'?practiceHint(guideStep):''}</div></div>
  ${displayed?`<div data-cue="${lotCue}" ${lifting?'data-lift':''} ${handoff?'aria-hidden="true"':''} class="artifact ${displayed.clues.includes('dust')?'revealed':''}" style="${spriteStyle(displayed.id)}">
  ${art(displayed,'large')}
  ${dusting?`<canvas id="dust-canvas" width="84" height="84" aria-hidden="true"></canvas><span class="bench-brush bench-prop prop-dust" aria-hidden="true" hidden></span>`:''}
@@ -388,11 +404,11 @@ function stage(previous){
   ${readyToTrade?`<div class="bench-fast-deal">
   ${canTrade?btn(t(seller?'dealBuy':'dealSell')+' '+n(amount)+' ◇','trade','bench-deal-price','',false,tradeLabel):''}
   ${canNegotiate?btn(t(seller&&quoteTerms?.proof?'bidWithWear':'bargain'),'haggle','quiet',seller&&quoteTerms?.proof?'proof':''):''}
-  ${counterDeals&&challenges.length?btn(t('challengeOpen'),'expose','quiet'):''}
+ ${!guideStep&&counterDeals&&challenges.length?btn(t('challengeOpen'),'expose','quiet'):''}
   ${exchanges.length?btn(t('tradeIn'),'exchange','quiet'):''}
   ${restriction==='heldStock'?holdButton(item):''}
   ${mayVerify&&!quoteLocked?btn(t('appraise'),'verify','quiet',item.uid):''}
-  ${btn(t('dealPass'),'next','quiet','',false,t('decline'))}</div>`:''}
+  ${btn(t('dealPass'),'next','quiet','',!!guideStep,t('decline'))}</div>`:''}
   ${(counterMode==='marks'&&mark||counterMode==='material')?referenceFolio(counterMode):''}
  </div>`:''}
  <div class="counter-workbench">
@@ -439,8 +455,8 @@ function stage(previous){
  <p>${esc(t('assessmentOffer',{n:n(guest.assessmentFee)}))}</p>
  ${assessment.ok?btn(t('assessmentAction'),'assess','quiet','',false,'','guide'):`<small>${esc(t(assessment.key))}</small>`}
  </div>`:''}
- <div class="trade-actions">${visible&&(seller||matches)?btn(t(seller?'dealBuy':'dealSell'),'trade','deal-seal','',!canTrade,tradeLabel,'prop-stamp'):''}${btn(guest.left?t('dismiss')+' · B':t('dealPass'),'next','quiet next-bell','',false,guest.left?'':t('decline'),'prop-call')}</div>
- <div class="deal-extras">${exchanges.length?btn(t('tradeIn'),'exchange','quiet'):''}${restriction==='heldStock'?holdButton(item):''}${probe?btn(t(seller?'askOrigin':'askBudget'),'ask-guest','quiet ask-guest'):''}${mayVerify&&!quoteLocked?btn(t('appraise'),'verify','quiet',item.uid):''}${(counterDeals?challenges.length:E.canExpose(state))?btn(t(counterDeals?'challengeOpen':'expose'),'expose','quiet'):''}</div></div>`}
+ <div class="trade-actions">${visible&&(seller||matches)?btn(t(seller?'dealBuy':'dealSell'),'trade','deal-seal','',!canTrade,tradeLabel,'prop-stamp'):''}${btn(guest.left?t('dismiss')+' · B':t('dealPass'),'next','quiet next-bell','',!!guideStep,guest.left?'':t('decline'),'prop-call')}</div>
+ <div class="deal-extras">${exchanges.length?btn(t('tradeIn'),'exchange','quiet'):''}${restriction==='heldStock'?holdButton(item):''}${probe?btn(t(seller?'askOrigin':'askBudget'),'ask-guest','quiet ask-guest'):''}${mayVerify&&!quoteLocked?btn(t('appraise'),'verify','quiet',item.uid):''}${!guideStep&&(counterDeals?challenges.length:E.canExpose(state))?btn(t(counterDeals?'challengeOpen':'expose'),'expose','quiet'):''}</div></div>`}
  </div>
  <div class="counter-cabinet">${stats(true,previous?.cash)}${counterDock(event)}</div>
  </div></section>`;
@@ -754,7 +770,7 @@ function counterDock(event){
 function findAction(container,{action,value=''}){
  return container.querySelector(`[data-action="${CSS.escape(action)}"][data-value="${CSS.escape(value)}"]:not(:disabled)`);
 }
-function render(){
+function render(openingHandoff=false){
  const app=$('#app');
  const previous=app.querySelector('.counter-column')?.dataset;
  const evidenceOpen=app.querySelector('.evidence-slip')?.open;
@@ -780,7 +796,7 @@ function render(){
  app.classList.toggle('at-night',atNight);
  app.classList.toggle('at-end',atEnd);
  app.classList.toggle('at-title',screen==='welcome');
- app.innerHTML=(atCounter||atNight||atEnd?'':header())+(screen==='welcome'?welcome():`<main class="game-main">${atCounter?stage(previous):atNight?nightView():endView()}${storageError?`<p class="notice">${esc(t('saveError'))}</p>`:''}</main>`);
+ app.innerHTML=(atCounter||atNight||atEnd?'':header())+(screen==='welcome'?welcome():`<main class="game-main">${atCounter?stage(previous,openingHandoff):atNight?nightView():endView()}${storageError?`<p class="notice">${esc(t('saveError'))}</p>`:''}</main>`);
  if(atNight)for(const detail of app.querySelectorAll('details[data-night-key]'))detail.open=nightOpen.has(detail.dataset.nightKey);
  const counter=app.querySelector('.counter-column')?.dataset;
  const sameVisit=counter&&previous?.visit===counter.visit;
@@ -839,6 +855,7 @@ function quoteBoard(terms,guest){
  const response={countered:'counterReplyRound',declined:'counterDeclined',budgetReply:'counterBudget'}[guest.negotiation];
  const note=discount?'discountExplain':response;
  return `<div class="quote-board-head"><strong>${esc(t(discount?'discountTag':'bargain'))}</strong><span>${esc(discount?t('budget')+' '+n(guest.budget):t('abilityRound',{n:rounds}))}</span></div>
+  ${practiceStep()==='haggle'?`<p class="tutorial-quote">${esc(t('tutorialQuote'))}</p>`:''}
   ${note?`<p class="quote-note" id="quote-note" role="status">${esc(t(note))}</p>`:''}
   <div class="quote-board-sides">
    <div class="guest-quote-card"><span>${esc(t(discount?'discountReference':'currentGuestPrice'))} · ${esc(profile)}</span><b>${n(current)} ◇</b></div>
@@ -941,7 +958,8 @@ function guideBody(){
  </div>`;
 }
 function renderDialog(){let title=t(activeDialog),body='';if(activeDialog==='guide')body=guideBody();
- if(activeDialog==='tutorial')body=`<ol class="tutorial-steps">${firstTradeSteps.map(key=>`<li>${esc(t(key))}</li>`).join('')}</ol>`;
+ if(activeDialog==='tutorial')body=`<ol class="tutorial-steps">${firstTradeSteps.map(step=>`<li>${esc(t(practiceLabels[step]))}</li>`).join('')}</ol>
+ ${btn(t('tutorialStart'),'tutorial-start','primary tutorial-start')}`;
  if(activeDialog==='inventory')body=inventoryBody();
  if(activeDialog==='display')body=`<p>${esc(t('displayCopy'))}</p>${state.inventory.map(i=>`<div class="display-choice">${art(i)}<strong>${esc(tx(E.goods[i.id].name))}</strong>${btn(t((state.display||[]).includes(i.uid)?'takeDisplay':'putDisplay'),'display','outline',i.uid)}</div>`).join('')}`;
  if(activeDialog==='market')body=`${marketNotice(E.marketEvent(state),'marketNotice')}${marketNotice(E.marketEvent(state,state.day+1),'marketPreview')}${buyerForecastNote()}${commissionBrief(E.commissionForecast(state))}<div class="market-dialog">${marketDays()}</div><p class="market-reputation">${esc(t('rep'))} <strong>${state.reputation}</strong> · ${esc(t('repHelp'))}</p>`;
@@ -1369,12 +1387,12 @@ function focusFirstTool(){
  if(tool)tool.focus({preventScroll:true});
  else focusCounterHeading();
 }
-function finishOpening(){
+function finishOpening(withHandoff=false){
  if(!shopOpening)return;
  clearTimeout(openingTimer);
  shopOpening='';
  delete state.openingPending;
- render();
+ render(withHandoff);
  sound('arrival');
  focusFirstTool();
 }
@@ -1384,24 +1402,49 @@ function openShutters(){
  render();
  const walker=$('.daily-walker');
  walker.addEventListener('animationend',ev=>{
-  if(ev.target===walker&&ev.animationName==='shop-guest-path')finishOpening();
+  if(ev.target===walker&&ev.animationName==='shop-guest-path')finishOpening(true);
  });
  // The timer releases the scene if the animation is interrupted or never starts.
  openingTimer=setTimeout(finishOpening,1600);
  $('[data-action="opening-skip"]').focus({preventScroll:true});
 }
 function beginDailyOpening(){
- if(state.day===1&&!pref.firstTradeDone){
+ if(state.day===1&&state.practiceTrade){
   shopOpening='briefing';
   render();
   $('[data-action="opening-unlock"]').focus({preventScroll:true});
  }else openShutters();
 }
-function startNew(market){
+function pickPracticeCase(seed,options){
+ // Keep the market seed and replay code authoritative. Rehearse each candidate on a copy.
+ for(let attempt=0;attempt<64;attempt++){
+  const run=E.create(seed+Math.imul(attempt,0x9e3779b1),options);
+  const item=E.currentItem(run);
+  if(item.fake||item.ask>E.CFG.start-E.operatingFee(run))continue;
+  const trial=structuredClone(run);
+  E.inspect(trial,'marks'); E.inspect(trial,'dust');
+  const terms=E.quoteTerms(trial);
+  if(!terms)continue;
+  const bid=clamp(terms.current-Math.max(1,Math.round(terms.reference*.06)),terms.min,terms.max);
+  if(!E.submitQuote(trial,bid).accepted||!E.trade(trial).ok)continue;
+  E.next(trial);
+  const stocked=E.currentItem(trial),buyer=E.visitor(trial);
+  const resale=E.offer(trial,stocked);
+  if(!E.accepts(trial,stocked)||E.saleRestriction(trial,stocked)||resale<=stocked.cost||resale>buyer.budget)continue;
+  E.verify(trial,stocked);
+  if(E.offer(trial,stocked)>buyer.budget||!E.trade(trial).ok)continue;
+  run.practiceTrade=true;
+  return run;
+ }
+ return E.create(seed,options);
+}
+function startNew(market,practice=!market&&!pref.practiceDone){
  counterMode='idle';lensPoint=null;lensZoom=2;
  const previous=state?.lotOrder?.[0]??(state?.day===1?state.visitors[0]?.item?.id:null);
  const recentOpenings=[...new Set([previous,...pref.openings])].filter(Number.isInteger).slice(0,3);
- state=E.create(market?.seed??crypto.getRandomValues(new Uint32Array(1))[0],{counterDeals:true,recentOpenings,openingId:market?.openingId,opening:market?.opening});
+ const seed=market?.seed??crypto.getRandomValues(new Uint32Array(1))[0];
+ const options={counterDeals:true,recentOpenings,openingId:market?.openingId,opening:market?.opening};
+ state=practice?pickPracticeCase(seed,options):E.create(seed,options);
  pref.openings=[state.lotOrder[0],...recentOpenings].slice(0,3);
  state.openingPending=true;
  screen='game';corrupt=false;closeDialog();beginDailyOpening();
@@ -1419,12 +1462,27 @@ function dispatch(action,value,turn,keyboard=false){if(turn!==undefined&&Number(
   render();if(keyboard)focusFirstTool();return;
  }
  if(['guide','tutorial','settings','inventory','market','display'].includes(action)&&(!value||action!=='display')){openDialog(action);return;}
+ if(action==='tutorial-start'&&screen==='welcome'&&activeDialog==='tutorial'){
+  if(state&&state.phase!=='end'&&!confirm(t('confirmNew')))return;
+  startNew(undefined,true);return;
+ }
  if(action==='tutorial-skip'){
-  pref.firstTradeDone=true;
+  delete state.practiceTrade;
+  pref.practiceDone=true;
   render();
   if(keyboard)focusFirstTool();
   return;
  }
+ const guideStep=practiceStep();
+ if(action==='tutorial-retry'&&guideStep==='retry'){
+  state=E.create(state.seed,{counterDeals:true,openingId:state.lotOrder[0]});
+  state.practiceTrade=true;
+  counterMode='idle'; render(); focusFirstTool();return;
+ }
+ if(guideStep&&(
+  action==='trade'&&!['buy','sell'].includes(guideStep)||action==='next'&&guideStep!=='next'||
+  action==='haggle'&&!['haggle','buy'].includes(guideStep)||['hold','expose','exchange'].includes(action)
+ ))return;
  if(action==='start-plan'&&screen==='welcome'&&Object.hasOwn(E.openings,value)){
   if(state&&state.phase!=='end'&&!confirm(t('confirmNew')))return;
   startNew({opening:value});
@@ -1600,13 +1658,16 @@ function dispatch(action,value,turn,keyboard=false){if(turn!==undefined&&Number(
  if(action==='trade'){
   result=E.trade(state,value);
   if(!result.ok){toast(t(result.key));return;}
-  if(showingFirstTrade())pref.firstTradeDone=true;
+  if(guideStep==='sell'){
+   delete state.practiceTrade;
+   pref.practiceDone=true;
+   notice=t('tutorialComplete');
+  }
   counterMode='idle';
   $('#toast').classList.remove('shown');
   sound(result.receipt.commission?'commission':result.receipt.kind);
  }
  if(action==='next'){
-  if(showingFirstTrade())pref.firstTradeDone=true;
   E.next(state);
   $('#toast').classList.remove('shown');
   if(state.phase==='trade')sound('arrival');
