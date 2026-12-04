@@ -3,6 +3,7 @@
 const E=DustJade,$=s=>document.querySelector(s),STORE='dust-jade-counter-save-v1',PREF='dust-jade-counter-prefs-v1';
 let state=null,screen='welcome',activeDialog=null,dialogOpener=null,corrupt=false,storageError=false,toastTimer,revision=0;
 let counterMode='idle',benchOpener=null,lensPoint=null,lensZoom=2,redrawLens=null;
+let shopOpening='',openingTimer;
 let returnEvidence=null;
 let catalogCategory=0,catalogId=0;
 let inventoryFilter='all';
@@ -97,7 +98,7 @@ function welcome(){
  <div class="shop-sign"><span class="sign-cords" aria-hidden="true"></span><img src="./assets/seal.svg" width="34" height="34" alt="">
  <h1>${pref.lang==='zh'?'照<span>尘</span>阁':'Dust &amp; Jade'}</h1></div>
  <p class="opening-goal">${esc(t('openingGoal'))}</p>
- <div class="welcome-actions">${state?btn(t('resume'),'resume','primary'):btn(t('start'),'start','primary')}${state?btn(t('newRun'),'new','quiet'):''}${btn(t('tutorial'),'tutorial','quiet')}${btn(t('guide'),'guide','quiet')}</div>
+ <div class="welcome-actions">${state?btn(t('resume'),'resume','primary'):btn(t('startShop'),'start','primary')}${state?btn(t('newRun'),'new','quiet'):''}${btn(t('tutorial'),'tutorial','quiet')}${btn(t('guide'),'guide','quiet')}</div>
  <details class="shop-openings"><summary>${esc(t('openingPlans'))}</summary>
  <div>${Object.entries(E.openings).map(([key,plan])=>`<button type="button" data-action="start-plan" data-value="${key}" data-turn="${revision}">
  <strong>${esc(t(openingTitles[key]))}</strong><small>${esc(t(openingTitles[key]+'Terms',{cash:n(plan.cash)}))}</small></button>`).join('')}</div></details>
@@ -218,9 +219,26 @@ const roomClock=()=>`--room-clock:${-(performance.now()/1000).toFixed(2)}s`;
 function atmosphere(){
  return '<div class="shop-atmosphere" aria-hidden="true"><span></span><span></span><i></i><i></i><i></i></div>';
 }
+function openingStage(guest){
+ const briefing=shopOpening==='briefing';
+ return `<section class="counter-column daily-opening" data-opening="${shopOpening}">
+ <div class="stage"><div class="counter-view" style="${roomClock()}">
+ ${atmosphere()}
+ ${briefing?'':`<div class="daily-walker" aria-hidden="true"><span style="--guest-row:${guest.person*20}%"></span></div>`}
+ <div class="daily-shutters" aria-hidden="true"><i></i><i></i></div>
+ ${briefing?`<div class="opening-briefing">
+  <p class="opening-date">${esc(t('openingDay',{n:state.day}))} · ${esc(t('shopClosed'))}</p>
+  <h1>${esc(t('openingLesson'))}</h1>
+  <ul>${[['prop-marks','openingLens'],['prop-dust','openingCloth'],['prop-stamp','openingSeal']].map(([symbol,label])=>`<li>${icon(symbol)}${esc(t(label))}</li>`).join('')}</ul>
+  ${btn(t('start'),'opening-unlock','primary')}
+ </div>`:`<p class="opening-date opening-banner" role="status">${esc(t('openingDay',{n:state.day}))} · ${esc(t('openingArrives'))}</p>
+ ${btn(t('openingSkip'),'opening-skip','quiet')}`}
+ </div></div></section>`;
+}
 function stage(previous){
  const guest=E.visitor(state);
  if(!guest)return '';
+ if(shopOpening)return openingStage(guest);
  const person=E.people[guest.person];
  const receipt=state.receipt;
  const event=E.marketEvent(state);
@@ -1351,16 +1369,56 @@ function focusFirstTool(){
  if(tool)tool.focus({preventScroll:true});
  else focusCounterHeading();
 }
-function startNew(keyboard,market){
+function finishOpening(){
+ if(!shopOpening)return;
+ clearTimeout(openingTimer);
+ shopOpening='';
+ delete state.openingPending;
+ render();
+ sound('arrival');
+ focusFirstTool();
+}
+function openShutters(){
+ shopOpening='entrance';
+ if(pref.motion||matchMedia('(prefers-reduced-motion: reduce)').matches){finishOpening();return;}
+ render();
+ const walker=$('.daily-walker');
+ walker.addEventListener('animationend',ev=>{
+  if(ev.target===walker&&ev.animationName==='shop-guest-path')finishOpening();
+ });
+ // The timer releases the scene if the animation is interrupted or never starts.
+ openingTimer=setTimeout(finishOpening,1600);
+ $('[data-action="opening-skip"]').focus({preventScroll:true});
+}
+function beginDailyOpening(){
+ if(state.day===1&&!pref.firstTradeDone){
+  shopOpening='briefing';
+  render();
+  $('[data-action="opening-unlock"]').focus({preventScroll:true});
+ }else openShutters();
+}
+function startNew(market){
  counterMode='idle';lensPoint=null;lensZoom=2;
  const previous=state?.lotOrder?.[0]??(state?.day===1?state.visitors[0]?.item?.id:null);
  const recentOpenings=[...new Set([previous,...pref.openings])].filter(Number.isInteger).slice(0,3);
  state=E.create(market?.seed??crypto.getRandomValues(new Uint32Array(1))[0],{counterDeals:true,recentOpenings,openingId:market?.openingId,opening:market?.opening});
  pref.openings=[state.lotOrder[0],...recentOpenings].slice(0,3);
- screen='game';corrupt=false;closeDialog();render();
- if(keyboard)focusFirstTool();
+ state.openingPending=true;
+ screen='game';corrupt=false;closeDialog();beginDailyOpening();
 }
-function dispatch(action,value,turn,keyboard=false){if(turn!==undefined&&Number(turn)!==revision)return;if(action==='lang'){pref.lang=pref.lang==='zh'?'en':'zh';render();return;}if(action==='close'){closeDialog();return;}if(action==='home'){counterMode='idle';screen='welcome';render();return;}if(action==='start'){startNew(keyboard);return;}if(action==='new'){if(state&&state.phase!=='end'&&!confirm(t('confirmNew')))return;startNew(keyboard);return;}if(action==='resume'){screen='game';render();if(keyboard)focusFirstTool();return;}if(['guide','tutorial','settings','inventory','market','display'].includes(action)&&(!value||action!=='display')){openDialog(action);return;}
+function dispatch(action,value,turn,keyboard=false){if(turn!==undefined&&Number(turn)!==revision)return;
+ if(shopOpening){
+  if(action==='opening-unlock')openShutters();
+  if(action==='opening-skip')finishOpening();
+  return;
+ }
+ if(action==='lang'){pref.lang=pref.lang==='zh'?'en':'zh';render();return;}if(action==='close'){closeDialog();return;}if(action==='home'){counterMode='idle';screen='welcome';render();return;}if(action==='start'){startNew();return;}if(action==='new'){if(state&&state.phase!=='end'&&!confirm(t('confirmNew')))return;startNew();return;}
+ if(action==='resume'){
+  screen='game';
+  if(state.openingPending===true&&state.phase==='trade'&&state.step===0){beginDailyOpening();return;}
+  render();if(keyboard)focusFirstTool();return;
+ }
+ if(['guide','tutorial','settings','inventory','market','display'].includes(action)&&(!value||action!=='display')){openDialog(action);return;}
  if(action==='tutorial-skip'){
   pref.firstTradeDone=true;
   render();
@@ -1369,12 +1427,12 @@ function dispatch(action,value,turn,keyboard=false){if(turn!==undefined&&Number(
  }
  if(action==='start-plan'&&screen==='welcome'&&Object.hasOwn(E.openings,value)){
   if(state&&state.phase!=='end'&&!confirm(t('confirmNew')))return;
-  startNew(keyboard,{opening:value});
+  startNew({opening:value});
   return;
  }
  if(action==='replay-run'&&state?.phase==='end'){
   const market=E.replaySeed(E.replayCode(state));
-  if(market)startNew(keyboard,market);
+  if(market)startNew(market);
   return;
  }
  if(activeDialog==='guide'&&['catalog-tab','catalog-item'].includes(action)){
@@ -1564,7 +1622,11 @@ function dispatch(action,value,turn,keyboard=false){if(turn!==undefined&&Number(
  if(action==='consign'&&!E.consign(state,value))return;
  if(action==='pawn'){if(!E.pawnStock(state,value))return;sound('coin');}
  if(action==='redeem-pawn'){if(!E.redeemPawn(state))return;sound('seal');}
- if(action==='sleep'){E.sleep(state);$('#toast').classList.remove('shown');window.scrollTo({top:0,behavior:'instant'});}
+ if(action==='sleep'){
+  if(!E.sleep(state))return;
+  $('#toast').classList.remove('shown');window.scrollTo({top:0,behavior:'instant'});
+  if(state.phase==='trade'){state.openingPending=true;beginDailyOpening();return;}
+ }
  render();if(notice)toast(notice);
  if(action==='trade'||action==='assess')$('.receipt .stamp')?.classList.add('stamp-hit');
  if(keyboard&&['trade','assess'].includes(action)){
@@ -1602,9 +1664,13 @@ document.addEventListener('submit',ev=>{
  const market=E.replaySeed(field.value);
  if(!market){field.focus();field.select();toast(t('replayInvalid'));return;}
  if(state&&state.phase!=='end'&&!confirm(t('confirmNew')))return;
- startNew(true,market);
+ startNew(market);
 });
 document.addEventListener('keydown',ev=>{
+ if(shopOpening){
+  if(ev.key==='Escape'&&shopOpening==='entrance'){ev.preventDefault();finishOpening();}
+  return;
+ }
  if(ev.key==='Escape'&&!$('#drawer').open&&counterMode!=='idle'){
   ev.preventDefault();
   dispatch('bench-close');
